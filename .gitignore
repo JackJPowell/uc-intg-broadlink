@@ -7,6 +7,5 @@ wheels/
 *.egg-info
 
 # Virtual environments
-.venv
-uv.lock
+.venv/
 config
