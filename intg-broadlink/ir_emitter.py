@@ -107,8 +107,11 @@ class BroadlinkIREmitter(IREmitterEntity):
             repeat = self.get_int_param("repeat", params, 1)
 
         try:
-            for _i in range(0, repeat):
-                await self.handle_command(cmd_id, params)
+            # Sequences apply their repeat count inside handle_command.
+            for _i in range(1 if cmd_id == Commands.SEND_CMD_SEQUENCE else repeat):
+                result = await self.handle_command(cmd_id, params)
+                if result != StatusCodes.OK:
+                    return result
         except Exception as ex:  # pylint: disable=broad-except
             _LOG.error("Error executing command %s: %s", cmd_id, ex)
             return StatusCodes.BAD_REQUEST
@@ -140,7 +143,7 @@ class BroadlinkIREmitter(IREmitterEntity):
         if cmd_id == Commands.SEND_CMD_SEQUENCE:
             success = True
             for command in params.get("sequence", []):
-                for _ in range(0, repeat):
+                for _ in range(repeat):
                     command_or_status = self._get_command_or_status_code(
                         cmd_id, command
                     )

@@ -7,13 +7,12 @@ Remote entity functions.
 import logging
 from typing import Any
 
-from rm import Broadlink
 from config_manager import BroadlinkConfig
-from ucapi import EntityTypes, StatusCodes
+from rm import Broadlink
+from ucapi import EntityTypes, StatusCodes, remote
 from ucapi.media_player import States as MediaStates
 from ucapi.remote import Commands, Features
 from ucapi.remote import States as RemoteStates
-from ucapi import remote
 from ucapi_framework import create_entity_id
 from ucapi_framework.entities import RemoteEntity
 
@@ -88,23 +87,16 @@ class BroadlinkRemote(RemoteEntity):
         :param options: optional command options
         :return: status code of the command request
         """
-        repeat = 1
         _LOG.info("Got %s command request: %s %s", self.id, cmd_id, params)
-
         if self._device is None:
-            _LOG.warning("No Broadlink instance for entity: %s", self.id)
             return StatusCodes.SERVICE_UNAVAILABLE
+        try:
+            return await self.handle_command(cmd_id, params)
+        except (ValueError, TypeError, IndexError) as err:
+            _LOG.warning("Invalid command %s: %s", cmd_id, err)
+            return StatusCodes.BAD_REQUEST
 
-        if params:
-            repeat = self.get_int_param("repeat", params, 1)
-
-        for _i in range(0, repeat):
-            await self.handle_command(cmd_id, params)
-        return StatusCodes.OK
-
-    async def handle_command(
-        self, cmd_id: str, params: dict[str, Any] | None = None
-    ) -> StatusCodes:
+    async def handle_command(self, cmd_id: str, params: dict[str, Any] | None = None) -> StatusCodes:
         """Handle command."""
         if params is None:
             return StatusCodes.BAD_REQUEST
@@ -115,56 +107,40 @@ class BroadlinkRemote(RemoteEntity):
             repeat = 1
 
         if cmd_id == Commands.SEND_CMD:
-            command_or_status = self._get_command_or_status_code(
-                cmd_id, params.get("command", "")
-            )
+            command_or_status = self._get_command_or_status_code(cmd_id, params.get("command", ""))
             if isinstance(command_or_status, StatusCodes):
                 return command_or_status
 
-            success = True
             action = command_or_status.split(":")[0]
-            for _ in range(0, repeat):
+            for _ in range(repeat):
                 match action.upper():
                     case "LEARN":
-                        mode = command_or_status.split(":")[1]
-                        match mode.upper():
-                            case "IR":
-                                await self._device.learn_ir_command(command_or_status)
-                                return StatusCodes.OK
-                            case "RF":
-                                await self._device.learn_rf_command(command_or_status)
+                        mode = command_or_status.split(":")[1].upper()
+                        if mode == "IR":
+                            return await self._device.learn_ir_command(command_or_status)
+                        if mode == "RF":
+                            return await self._device.learn_rf_command(command_or_status)
+                        return StatusCodes.BAD_REQUEST
                     case "REMOVE" | "DELETE":
-                        await self._device.remove_command(
-                            command_or_status.split(":", 1)[1]
-                        )
+                        result = await self._device.remove_command(command_or_status.split(":", 1)[1])
                     case "SEND":
-                        await self._device.send_command(
-                            predefined_code=command_or_status.split(":", 1)[1]
-                        )
+                        result = await self._device.send_command(predefined_code=command_or_status.split(":", 1)[1])
                     case _:
-                        await self._device.send_command(
-                            predefined_code=command_or_status
-                        )
+                        result = await self._device.send_command(predefined_code=command_or_status)
+                if result != StatusCodes.OK:
+                    return result
             return StatusCodes.OK
 
         if cmd_id == Commands.SEND_CMD_SEQUENCE:
-            success = True
             for command in params.get("sequence", []):
-                for _ in range(0, repeat):
-                    command_or_status = self._get_command_or_status_code(
-                        cmd_id, command
-                    )
-                    if isinstance(command_or_status, StatusCodes):
-                        success = False
-                    else:
-                        res = await self._device.send_command(
-                            predefined_code=command_or_status
-                        )
-                        if res != StatusCodes.OK:
-                            success = False
-            if success:
-                return StatusCodes.OK
-            return StatusCodes.BAD_REQUEST
+                command_or_status = self._get_command_or_status_code(cmd_id, command)
+                if isinstance(command_or_status, StatusCodes):
+                    return command_or_status
+                for _ in range(repeat):
+                    result = await self._device.send_command(predefined_code=command_or_status)
+                    if result != StatusCodes.OK:
+                        return result
+            return StatusCodes.OK
 
         # send "raw" commands as is to the receiver
         return await self._device.send_command(code=cmd_id)
@@ -181,11 +157,8 @@ class BroadlinkRemote(RemoteEntity):
 
     @staticmethod
     def _get_int_param(param: str, params: dict[str, Any], default: int) -> int:
-        try:
-            value = params.get(param, default)
-        except AttributeError:
-            return default
-
-        if isinstance(value, str) and len(value) > 0:
-            return int(float(value))
-        return default
+        value = params.get(param, default)
+        result = int(float(value))
+        if result < 1:
+            raise ValueError("Repeat count must be positive")
+        return result

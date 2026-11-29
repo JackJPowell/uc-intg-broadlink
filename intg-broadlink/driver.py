@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """
 This module implements a Remote Two/3 integration driver for Broadlink devices.
 
@@ -9,15 +10,15 @@ import asyncio
 import logging
 import os
 
+from config_manager import BroadlinkConfig, BroadlinkConfigManager
 from discover import BroadlinkDiscovery
 from ir_emitter import BroadlinkIREmitter
 from media_player import BroadlinkMediaPlayer
 from remote import BroadlinkRemote
 from rm import Broadlink
+from sensor import create_sensor_entities
 from setup import BroadlinkSetupFlow
 from ucapi_framework import BaseIntegrationDriver, get_config_path
-
-from config_manager import BroadlinkConfig, BroadlinkConfigManager
 
 
 async def main():
@@ -37,7 +38,8 @@ async def main():
             BroadlinkMediaPlayer,
             BroadlinkRemote,
             BroadlinkIREmitter,
-        ],
+            create_sensor_entities,
+        ],  # ty: ignore[invalid-argument-type]
         driver_id="broadlink_driver",
         require_connection_before_registry=True,
     )

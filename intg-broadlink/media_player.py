@@ -90,7 +90,7 @@ class BroadlinkMediaPlayer(MediaPlayerEntity):
         try:
             match cmd_id:
                 case media_player.Commands.SELECT_SOURCE:
-                    await self._device.send_command(
+                    return await self._device.send_command(
                         predefined_code=params.get("source") if params else None
                     )
                 case media_player.Commands.SELECT_SOUND_MODE:

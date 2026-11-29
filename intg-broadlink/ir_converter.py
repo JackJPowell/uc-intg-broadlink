@@ -21,7 +21,6 @@ from __future__ import annotations
 import binascii
 import logging
 import re
-from typing import List, Union
 
 _LOG = logging.getLogger(__name__)
 
@@ -80,7 +79,7 @@ def hex_to_broadlink(hex_string: str) -> bytes:
 # ---------------------------------------------------------------------------
 
 
-def gc_to_pulses(gc_str: str) -> List[int]:
+def gc_to_pulses(gc_str: str) -> list[int]:
     """
     Convert Global Caché 'sendir' string into microsecond pulses.
     Example: "sendir,1:1,1,38000,1,1,343,171,21,21,..."
@@ -100,7 +99,7 @@ def gc_to_pulses(gc_str: str) -> List[int]:
 # ---------------------------------------------------------------------------
 
 
-def nec_to_pulses(code_str: str, lsb_first: bool = False) -> List[int]:
+def nec_to_pulses(code_str: str, lsb_first: bool = False) -> list[int]:
     """
     Convert custom NEC IR code format to pulse data.
 
@@ -124,7 +123,7 @@ def nec_to_pulses(code_str: str, lsb_first: bool = False) -> List[int]:
     one_space = 3 * tick
     zero_space = 1 * tick
 
-    pulses: List[int] = [header_mark, header_space]
+    pulses: list[int] = [header_mark, header_space]
 
     for i in range(nbits):
         bit = (code >> i) & 1 if lsb_first else (code >> (nbits - 1 - i)) & 1
@@ -154,7 +153,7 @@ def nec_to_pulses(code_str: str, lsb_first: bool = False) -> List[int]:
 # ---------------------------------------------------------------------------
 
 
-def _hex_to_words(pronto_hex: str) -> List[int]:
+def _hex_to_words(pronto_hex: str) -> list[int]:
     """
     PRONTO string -> array of 16-bit words. Tolerates non-hex separators.
     Requires total hex length to be a positive multiple of 4.
@@ -218,7 +217,6 @@ def pronto_to_broadlink(pronto_hex: str) -> bytes:
     while len(packet) % 16 != 0:
         packet.append(0x00)
 
-    int_list = list(packet)
     return bytes(packet)
 
 
@@ -227,7 +225,7 @@ def pronto_to_broadlink(pronto_hex: str) -> bytes:
 # ---------------------------------------------------------------------------
 
 
-def pulses_to_broadlink_data(pulses_us: List[int]) -> bytes:
+def pulses_to_broadlink_data(pulses_us: list[int]) -> bytes:
     """
     Encode microsecond pulses to BroadLink IR payload bytes:
 
@@ -264,7 +262,7 @@ def pulses_to_broadlink_data(pulses_us: List[int]) -> bytes:
 # ---------------------------------------------------------------------------
 
 
-def _normalize_non_pronto(data: Union[str, List[int]]) -> List[int]:
+def _normalize_non_pronto(data: str | list[int]) -> list[int]:
     if isinstance(data, list):
         return data
     if isinstance(data, str):
@@ -284,7 +282,7 @@ def _normalize_non_pronto(data: Union[str, List[int]]) -> List[int]:
 # ---------------------------------------------------------------------------
 
 
-def convert_to_broadlink(code: Union[str, List[int]]) -> bytes:
+def convert_to_broadlink(code: str | list[int]) -> bytes:
     """
     Convert any supported IR representation to a BroadLink raw packet (bytes).
 

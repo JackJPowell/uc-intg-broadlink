@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """
 Configuration handling of the integration driver.
 
@@ -5,7 +6,7 @@ Configuration handling of the integration driver.
 :license: Mozilla Public License Version 2.0, see LICENSE for more details.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from ucapi_framework import BaseConfigManager
 
@@ -26,6 +27,8 @@ class BroadlinkConfig:
     """Unfolded Circle Remote API address used for IR conversion."""
     remote_api_key: str | None = None
     """API key used to access the Unfolded Circle Remote conversion API."""
+    supported_measurements: list[str] = field(default_factory=list)
+    """Sensor measurements confirmed during setup; empty for legacy configurations."""
 
 
 class BroadlinkConfigManager(BaseConfigManager[BroadlinkConfig]):
@@ -38,7 +41,6 @@ class BroadlinkConfigManager(BaseConfigManager[BroadlinkConfig]):
 
     def get_code(self, device_id: str, device_name: str, command: str) -> str | None:
         """Get a code for the given device and command."""
-
         device = self.get(device_id)
         if device is None:
             return None
@@ -54,7 +56,7 @@ class BroadlinkConfigManager(BaseConfigManager[BroadlinkConfig]):
         device = self.get(device_id)
         status = "Learned"
         if device is None:
-            raise Exception(f"Device with ID {device_id} not found.")
+            raise KeyError(f"Device with ID {device_id} not found.")
 
         if hasattr(device, "data"):
             if command in device.data.get(device_name, {}):
@@ -72,7 +74,7 @@ class BroadlinkConfigManager(BaseConfigManager[BroadlinkConfig]):
         device = self.get(device_id)
         status = "Removed"
         if device is None:
-            raise Exception(f"Device with ID {device_id} not found.")
+            raise KeyError(f"Device with ID {device_id} not found.")
 
         if command is None or command == "":
             device.data.pop(device_name, None)

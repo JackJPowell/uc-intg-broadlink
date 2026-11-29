@@ -16,6 +16,12 @@ uv sync
 
 ### Verify
 
+Run the mocked async integration tests (no device or network access required):
+
+```shell
+uv run python -m unittest discover -s tests -v
+```
+
 Run these checks locally:
 ```shell
 uv run python -m pylint intg-broadlink
