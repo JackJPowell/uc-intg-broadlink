@@ -127,12 +127,21 @@ docker run -d \
 
 ### Setup (For Development)
 
-- Requires Python 3.11
-- Install required libraries:  
-  (using a [virtual environment](https://docs.python.org/3/library/venv.html) is highly recommended)
+Install [uv](https://docs.astral.sh/uv/getting-started/installation/), then sync dependencies.
+uv uses Python 3.14 from `.python-version` and creates a local `.venv`.
+The application declares Python 3.13 or newer because `broadlink-async` requires it:
+
 ```shell
-pip3 install -r requirements.txt
+uv sync
+bash setup.sh
 ```
+
+Run `bash setup.sh` once per clone to enable the local version-check hook.
+Runtime dependencies live in `pyproject.toml`, development tools in the `dev` group,
+and PyInstaller in the `build` group. Commit `uv.lock` as the preferred dependency baseline.
+Use `uv add LIBRARY` or `uv add --dev TOOL` to change dependencies and commit both files.
+`uv sync` and `uv run` automatically refresh stale lock metadata; compatible pins remain
+until deliberately upgraded with `uv lock --upgrade-package PACKAGE`.
 
 For running a separate integration driver on your network for Remote Two/3, the configuration in file
 [driver.json](driver.json) needs to be changed:
@@ -145,7 +154,7 @@ For running a separate integration driver on your network for Remote Two/3, the 
 ### Run
 
 ```shell
-UC_CONFIG_HOME=./ python3 intg-broadlink/driver.py
+UC_CONFIG_HOME=./ uv run python intg-broadlink/driver.py
 ```
 
 See available [environment variables](https://github.com/unfoldedcircle/integration-python-library#environment-variables)
@@ -160,6 +169,33 @@ The client name prefix used for pairing can be set in ENV variable `UC_CLIENT_NA
 
 We use [SemVer](http://semver.org/) for versioning. For the versions available, see the
 [tags and releases in this repository](https://github.com/jackjpowell/uc-intg-broadlink/releases).
+
+### Build and release
+
+Keep `driver.json` and `pyproject.toml` versions aligned. Push a matching `vX.Y.Z`
+tag, or run **Build & Release** manually with `X.Y.Z` (without the `v` prefix).
+The pre-push hook checks the files in the actual tagged commit.
+
+CI builds the ARM64 driver on `ubuntu-22.04-arm` with Python 3.14 and uv,
+using a glibc 2.35 baseline for glibc 2.38 devices. To build locally:
+
+```shell
+uv run --no-dev --group build pyinstaller --clean --onedir --name intg-broadlink_driver --collect-all zeroconf intg-broadlink/driver.py
+```
+
+Release archives are named `uc-intg-<driver_id>-<version>-aarch64.tar.gz` and
+extract directly to `driver.json` and `bin/driver` with `bin/_internal/` libraries.
+The installer checksum keeps its `sha256  <digest>  <filename>` format.
+The parallel Docker job publishes amd64 and arm64 images to the existing GHCR
+repository with the version tag and `latest`. The public GitHub release waits for
+both jobs and uses the matching changelog section, with a link fallback.
+
+CI and Docker can refresh their lockfile copies without committing changes back.
+Keep the committed lock current to reduce resolution differences between builds.
+When changing Python versions, update `.python-version` and the existing Docker
+base together. Rebuild the image after dependency changes with `docker build -t uc-intg-broadlink:local .`. Production installs runtime dependencies only.
+Native ARM64 CI, both Docker architectures, and a glibc 2.38 device must be tested
+before accepting a release; a local x86_64 build cannot establish device compatibility.
 
 ## Changelog
 

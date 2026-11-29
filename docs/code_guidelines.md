@@ -11,18 +11,17 @@
 Install all code linting tools:
 
 ```shell
-pip3 install -r test-requirements.txt
+uv sync
 ```
 
 ### Verify
 
-The following tests are run as GitHub action for each push on the main branch and for pull requests.
-They can also be run anytime on a local developer machine:
+Run these checks locally:
 ```shell
-python -m pylint intg-appletv
-python -m flake8 intg-appletv --count --show-source --statistics
-python -m isort intg-appletv/. --check --verbose 
-python -m black intg-appletv --check --verbose --line-length 120
+uv run python -m pylint intg-broadlink
+uv run python -m flake8 intg-broadlink --count --show-source --statistics
+uv run python -m isort intg-broadlink/. --check --verbose
+uv run python -m black intg-broadlink --check --verbose --line-length 120
 ```
 
 Linting integration in PyCharm/IntelliJ IDEA:
@@ -31,7 +30,7 @@ Linting integration in PyCharm/IntelliJ IDEA:
 
 ### Format Code
 ```shell
-python -m black intg-appletv --line-length 120
+uv run python -m black intg-broadlink --line-length 120
 ```
 
 PyCharm/IntelliJ IDEA integration:
@@ -44,5 +43,5 @@ PyCharm/IntelliJ IDEA integration:
 ### Sort Imports
 
 ```shell
-python -m isort intg-appletv/.
+uv run python -m isort intg-broadlink/.
 ```

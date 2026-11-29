@@ -1,5 +1,5 @@
 #!/bin/bash
+set -e
 
-cd /usr/src/app
-pip install --no-cache-dir -q -r requirements.txt
-python intg-broadlink/driver.py
+cd /app
+exec python -u intg-broadlink/driver.py
