@@ -1,17 +1,18 @@
-"""
-This module implements the broadlink communication of the Remote Two/3 integration driver.
-
-"""
+#!/usr/bin/env python3
+"""Broadlink communication for the Remote Two/3 integration driver."""
 
 import asyncio
 import logging
 from asyncio import AbstractEventLoop
 from base64 import b64decode, b64encode
+from contextlib import aclosing, suppress
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
-import broadlink
-from broadlink.exceptions import BroadlinkException, ReadError, StorageError
+import broadlink_async as broadlink
+from broadlink_async.exceptions import BroadlinkException, ReadError, StorageError
+from config_manager import BroadlinkConfig, BroadlinkConfigManager
+from measurements import MEASUREMENT_LIMITS, read_measurements
 from ucapi import StatusCodes
 from ucapi.media_player import States as PowerState
 from ucapi_framework import (
@@ -19,11 +20,10 @@ from ucapi_framework import (
 )
 from ucapi_framework.device import ExternalClientDevice
 
-from config_manager import BroadlinkConfig, BroadlinkConfigManager
-
 _LOG = logging.getLogger(__name__)
 
 LEARNING_TIMEOUT = timedelta(seconds=30)
+SENSOR_POLL_INTERVAL = 300
 
 
 @dataclass
@@ -34,6 +34,7 @@ class BroadlinkDeviceState:
     media_title: str = ""
     media_artist: str = ""
     source_list: list[str] = field(default_factory=list)
+    measurements: dict[str, float] = field(default_factory=dict)
 
 
 class Broadlink(ExternalClientDevice):
@@ -57,6 +58,34 @@ class Broadlink(ExternalClientDevice):
         self._device_config: BroadlinkConfig
         self._config_manager: BroadlinkConfigManager  # Type narrowing from base class
         self._state = BroadlinkDeviceState()
+        self._operation_lock = asyncio.Lock()
+        self._learning_task: asyncio.Task | None = None
+        self._sensor_task: asyncio.Task | None = None
+
+    @property
+    def supported_measurements(self) -> frozenset[str]:
+        """Return supported measurements cached during setup."""
+        return frozenset(self._device_config.supported_measurements).intersection(MEASUREMENT_LIMITS)
+
+    async def _read_sensors(self) -> None:
+        """Read all measurements in one bounded request, without affecting IR control."""
+        if not self.supported_measurements:
+            self._state.measurements = {}
+            return
+        readings = await read_measurements(self._client, self.log_id)
+        self._state.measurements = {key: value for key, value in readings.items() if key in self.supported_measurements}
+
+    async def _poll_sensors(self) -> None:
+        """Poll slowly and defer to sends and learning sessions."""
+        while True:
+            await asyncio.sleep(SENSOR_POLL_INTERVAL)
+            if not self.is_connected or self._operation_lock.locked():
+                continue
+            async with self._operation_lock:
+                if not self.is_connected:
+                    continue
+                await self._read_sensors()
+                self.push_update()
 
     @property
     def identifier(self) -> str:
@@ -68,11 +97,7 @@ class Broadlink(ExternalClientDevice):
     @property
     def log_id(self) -> str:
         """Return a log identifier."""
-        return (
-            self._device_config.name
-            if self._device_config.name
-            else self._device_config.identifier
-        )
+        return self._device_config.name if self._device_config.name else self._device_config.identifier
 
     @property
     def name(self) -> str:
@@ -98,7 +123,7 @@ class Broadlink(ExternalClientDevice):
 
         # Try connecting to stored IP address first
         try:
-            device = broadlink.hello(ip_address=self._device_config.address, timeout=5)
+            device = await broadlink.hello(ip_address=self._device_config.address, timeout=5)
             if device:
                 return device
         except Exception as ip_err:
@@ -110,74 +135,97 @@ class Broadlink(ExternalClientDevice):
             )
 
         # Fallback: try to discover device by MAC using xdiscover to exit early
-        for device in broadlink.xdiscover(timeout=5):
-            if hasattr(device, "mac") and device.mac.hex() == self.identifier:
-                _LOG.debug(
-                    "[%s] Found device with matching MAC: %s",
-                    self.log_id,
-                    device,
-                )
-                # Update IP address if it changed
-                if hasattr(device, "host") and device.host:
-                    new_ip = device.host[0]
-                    if new_ip != self._device_config.address:
-                        _LOG.info(
-                            "[%s] Device discovered at new IP address %s (was %s), updating config",
-                            self.log_id,
-                            new_ip,
-                            self._device_config.address,
-                        )
-                        self.update_config(address=new_ip)
-                return device
+        async with aclosing(broadlink.xdiscover(timeout=5)) as devices:
+            async for device in devices:
+                if hasattr(device, "mac") and device.mac.hex() == self.identifier:
+                    _LOG.debug(
+                        "[%s] Found device with matching MAC: %s",
+                        self.log_id,
+                        device,
+                    )
+                    # Update IP address if it changed
+                    if hasattr(device, "host") and device.host:
+                        new_ip = device.host[0]
+                        if new_ip != self._device_config.address:
+                            _LOG.info(
+                                "[%s] Device discovered at new IP address %s (was %s), updating config",
+                                self.log_id,
+                                new_ip,
+                                self._device_config.address,
+                            )
+                            self.update_config(address=new_ip)
+                    return device
 
-        raise Exception(f"Device with MAC {self.identifier} not found on network")
+                await device.aclose()
+
+        raise ConnectionError(f"Device with MAC {self.identifier} not found on network")
 
     async def connect_client(self) -> None:
         """Authenticate with the Broadlink device."""
         if not self._client:
-            raise Exception("Client not created")
+            raise RuntimeError("Client not created")
 
-        _LOG.debug("[%s] Authenticating with Broadlink device", self.log_id)
-        self._client.auth()  # type: ignore[attr-defined]
+        try:
+            _LOG.debug("[%s] Authenticating with Broadlink device", self.log_id)
+            await self._client.auth()
 
-        # Verify we connected to the correct device by checking MAC address
-        if hasattr(self._client, "mac") and self._client.mac:
-            connected_mac = self._client.mac.hex()
-            if connected_mac != self.identifier:
-                _LOG.error(
-                    "[%s] MAC address mismatch! Expected %s, got %s",
-                    self.log_id,
-                    self.identifier,
-                    connected_mac,
-                )
-                raise ValueError(
-                    f"MAC address mismatch: expected {self.identifier}, got {connected_mac}"
-                )
-
-            # Check if IP address has changed
-            if hasattr(self._client, "host") and self._client.host:
-                current_ip = self._client.host[0]
-                if current_ip != self._device_config.address:
-                    _LOG.warning(
-                        "[%s] Device IP address changed from %s to %s, updating config",
+            # Verify we connected to the correct device by checking MAC address
+            if hasattr(self._client, "mac") and self._client.mac:
+                connected_mac = self._client.mac.hex()
+                if connected_mac != self.identifier:
+                    _LOG.error(
+                        "[%s] MAC address mismatch! Expected %s, got %s",
                         self.log_id,
-                        self._device_config.address,
-                        current_ip,
+                        self.identifier,
+                        connected_mac,
                     )
-                    self.update_config(address=current_ip)
+                    raise ValueError(f"MAC address mismatch: expected {self.identifier}, got {connected_mac}")
 
-        self._state.state = PowerState.ON
-        _LOG.debug("[%s] Device authenticated and ready", self.log_id)
-        self.reload_sources()
-        self.push_update()
+                # Check if IP address has changed
+                if hasattr(self._client, "host") and self._client.host:
+                    current_ip = self._client.host[0]
+                    if current_ip != self._device_config.address:
+                        _LOG.warning(
+                            "[%s] Device IP address changed from %s to %s, updating config",
+                            self.log_id,
+                            self._device_config.address,
+                            current_ip,
+                        )
+                        self.update_config(address=current_ip)
+
+            if self.supported_measurements:
+                await self._read_sensors()
+                if self._sensor_task is None or self._sensor_task.done():
+                    self._sensor_task = asyncio.create_task(self._poll_sensors())
+            self._state.state = PowerState.ON
+            _LOG.debug("[%s] Device authenticated and ready", self.log_id)
+            self.reload_sources()
+            self.push_update()
+        except BaseException:
+            await self._client.aclose()
+            self._client = None
+            self._state.state = PowerState.OFF
+            raise
 
     async def disconnect_client(self) -> None:
         """Disconnect from the Broadlink device."""
         _LOG.debug("[%s] Disconnecting from Broadlink device", self.log_id)
+        self._is_connected = False
         self._state.state = PowerState.OFF
+        self._state.measurements = {}
+        if self._sensor_task is not None:
+            self._sensor_task.cancel()
+            with suppress(asyncio.CancelledError):
+                await self._sensor_task
+            self._sensor_task = None
         self.push_update()
-        # Broadlink doesn't have an explicit disconnect method
-        # The client object will be cleaned up by the parent class
+        learning = self._learning_task
+        if learning is not None and learning is not asyncio.current_task():
+            learning.cancel()
+            with suppress(asyncio.CancelledError):
+                await learning
+        if self._client is not None:
+            await self._client.aclose()
 
     def check_client_connected(self) -> bool:
         """Check if the Broadlink client is connected."""
@@ -189,262 +237,166 @@ class Broadlink(ExternalClientDevice):
         if self._state.state != PowerState.ON:
             return False
 
-        # Verify client has been authenticated by checking for MAC address
-        # (auth() populates the MAC address)
+        # Authentication is tracked by the ON state; discovery already supplies MAC.
         if not hasattr(self._client, "mac") or self._client.mac is None:
             _LOG.debug("[%s] Client exists but not authenticated (no MAC)", self.log_id)
             return False
 
         return True
 
-    async def send_command(
-        self, predefined_code: str | None = None, code: str | bytes | None = None
-    ) -> StatusCodes:
-        """Send a command to the Broadlink."""
-        # Check if connected - don't force connection here
-        if not self.is_connected or not self._client:
-            _LOG.warning("[%s] Cannot send command: device not connected", self.log_id)
-            return StatusCodes.SERVICE_UNAVAILABLE
-
-        # Clear media title/artist
-        self._state.media_title = ""
-        self._state.media_artist = ""
-        self.push_update()
-
-        if predefined_code:
-            device, command = predefined_code.split(":")
-            code_data = self._config_manager.get_code(
-                self.identifier, device.lower(), command.lower()
-            )
-            if not code_data:
-                self.emit(device, command, "Not Found")
-                return StatusCodes.NOT_FOUND
-
-            try:
-                decode = b64decode(code_data)
-                if self._client:
-                    self._client.send_data(decode)  # type: ignore[attr-defined]
-                    self.emit(device, command, "Sent")
-                    return StatusCodes.OK
-                return StatusCodes.SERVER_ERROR
-            except (BroadlinkException, OSError) as err:
-                _LOG.warning(
-                    "[%s] Command failed, attempting reconnect: %s",
-                    self.log_id,
-                    err,
-                )
-                # Force reconnection
-                await self.disconnect()
-                await self.connect()
-
-                # Retry once
-                try:
-                    if self._client:
-                        decode = b64decode(code_data)
-                        self._client.send_data(decode)  # type: ignore[attr-defined]
-                        self.emit(device, command, "Sent (after reconnect)")
-                        return StatusCodes.OK
-                except Exception as retry_err:
-                    _LOG.error(
-                        "[%s] Command failed after reconnect: %s",
-                        self.log_id,
-                        retry_err,
-                    )
-                    self.emit(device, command, "Error")
-                    return StatusCodes.SERVER_ERROR
-            except Exception as err:  # pylint: disable=broad-exception-caught
-                _LOG.error(
-                    "[%s] Error sending command %s: %s",
-                    self.log_id,
-                    command,
-                    err,
-                )
-                self.emit(device, command, "Error")
-                return StatusCodes.BAD_REQUEST
-        elif code:
-            if not self._client:
-                _LOG.warning(
-                    "[%s] Cannot send custom command: device not connected", self.log_id
-                )
+    async def send_command(self, predefined_code: str | None = None, code: str | bytes | None = None) -> StatusCodes:
+        """Send a packet, waiting for any active learning session to finish."""
+        async with self._operation_lock:
+            if not self.is_connected or self._client is None:
                 return StatusCodes.SERVICE_UNAVAILABLE
 
+            self._state.media_title = ""
+            self._state.media_artist = ""
+            self.push_update()
+            device = command = ""
             try:
-                self._client.send_data(code)  # type: ignore[attr-defined]
-                return StatusCodes.OK
-            except (BroadlinkException, OSError) as err:
-                _LOG.warning(
-                    "[%s] Custom command failed, attempting reconnect: %s",
-                    self.log_id,
-                    err,
-                )
-                # Force reconnection and retry
-                await self.disconnect()
-                await self.connect()
-
-                try:
-                    if self._client:
-                        self._client.send_data(code)  # type: ignore[attr-defined]
-                        return StatusCodes.OK
-                except Exception as retry_err:
-                    _LOG.error(
-                        "[%s] Custom command failed after reconnect: %s",
-                        self.log_id,
-                        retry_err,
-                    )
-                    return StatusCodes.SERVER_ERROR
-            except Exception as err:  # pylint: disable=broad-exception-caught
-                _LOG.error(
-                    "[%s] Error sending custom command: %s",
-                    self.log_id,
-                    err,
-                )
+                if predefined_code:
+                    device, command = predefined_code.split(":")
+                    stored = self._config_manager.get_code(self.identifier, device.lower(), command.lower())
+                    if not stored:
+                        self.emit(device, command, "Not Found")
+                        return StatusCodes.NOT_FOUND
+                    code = b64decode(stored)
+                # Raw packets are bytes; human-readable IR formats are converted by entities.
+                if not isinstance(code, bytes) or not code:
+                    return StatusCodes.BAD_REQUEST
+            except (ValueError, TypeError):
                 return StatusCodes.BAD_REQUEST
 
-        return StatusCodes.BAD_REQUEST
+            for attempt in range(2):
+                try:
+                    await self._client.send_data(code)
+                    if predefined_code:
+                        self.emit(device, command, "Sent" if attempt == 0 else "Sent (after reconnect)")
+                    return StatusCodes.OK
+                except (BroadlinkException, OSError) as err:
+                    _LOG.warning("[%s] Send failed: %s", self.log_id, err)
+                    # An explicit disconnect must not be undone by an in-flight send.
+                    if not self.is_connected:
+                        return StatusCodes.SERVICE_UNAVAILABLE
+                    if attempt == 0:
+                        await self.disconnect()
+                        if await self.connect() and self._client is not None:
+                            continue
+                    break
+            if predefined_code:
+                self.emit(device, command, "Error")
+            return StatusCodes.SERVER_ERROR
+
+    async def _cancel_learning(self, client: broadlink.Device) -> None:
+        """Bound best-effort cleanup without hiding a learning error or cancellation."""
+        try:
+            async with asyncio.timeout(2):
+                await client.cancel_learning()
+        except (BroadlinkException, OSError, TimeoutError) as err:
+            _LOG.debug("[%s] Could not cancel learning: %s", self.log_id, err)
+
+    async def _read_learned_code(
+        self, client: broadlink.Device, device: str, command: str, interval: float
+    ) -> StatusCodes:
+        """Poll and store the device packet unchanged for subsequent replay."""
+        while True:
+            await asyncio.sleep(interval)
+            try:
+                code = await client.check_data()
+            except (ReadError, StorageError):
+                continue
+            if not code:
+                continue
+            status = self._config_manager.append_code(
+                self.identifier,
+                device.lower(),
+                command.lower(),
+                b64encode(code).decode("utf8"),
+            )
+            self.reload_sources()
+            self.emit(device, command, status, include_source_list=True)
+            return StatusCodes.OK
 
     async def learn_ir_command(self, input: str) -> StatusCodes:
-        """Learn a command."""
-        _, mode, device, command = input.split(":")
-        self.emit(device, command, "Press the button on the remote...")
-
-        if not self._client:
-            return StatusCodes.SERVICE_UNAVAILABLE
-
-        try:
-            self._client.enter_learning()  # type: ignore[attr-defined]
-        except (BroadlinkException, OSError) as err:
-            _LOG.error("[%s] Error learning command %s: %s", self.log_id, input, err)
-            return StatusCodes.SERVER_ERROR
-
-        try:
-            start_time = datetime.now(tz=UTC)
-            while (datetime.now(tz=UTC) - start_time) < LEARNING_TIMEOUT:
-                await asyncio.sleep(1)
+        """Learn one IR packet, serializing the entire session with sends."""
+        parts = input.split(":")
+        if len(parts) != 4 or not all(parts):
+            return StatusCodes.BAD_REQUEST
+        _, _, device, command = parts
+        async with self._operation_lock:
+            client = self._client
+            if not self.is_connected or client is None:
+                return StatusCodes.SERVICE_UNAVAILABLE
+            self.emit(device, command, "Press the button on the remote...")
+            self._learning_task = asyncio.current_task()
+            try:
+                async with asyncio.timeout(LEARNING_TIMEOUT.total_seconds()):
+                    await client.enter_learning()
+                    return await self._read_learned_code(client, device, command, 1)
+            except TimeoutError:
+                self.emit(device, command, "Timeout", include_source_list=True)
+                return StatusCodes.TIMEOUT
+            except (BroadlinkException, OSError) as err:
+                _LOG.error("[%s] IR learning failed: %s", self.log_id, err)
+                return StatusCodes.SERVER_ERROR
+            finally:
                 try:
-                    code = self._client.check_data()  # type: ignore[attr-defined]
-                    if not code:
-                        continue
-                except (ReadError, StorageError):
-                    continue
-                b64_code = b64encode(code).decode("utf8")
-                status = self._config_manager.append_code(
-                    self.identifier,
-                    device.lower(),
-                    command.lower(),
-                    b64_code,
-                )
-
-                self.reload_sources()
-                self.emit(device, command, status, include_source_list=True)
-                return StatusCodes.OK
-
-            self.emit(device, command, "Timeout", include_source_list=True)
-            return StatusCodes.TIMEOUT
-
-        except Exception as err:  # pylint: disable=broad-exception-caught
-            _LOG.error("[%s] Error learning command %s: %s", self.log_id, input, err)
-            return StatusCodes.SERVER_ERROR
+                    await self._cancel_learning(client)
+                finally:
+                    self._learning_task = None
 
     async def learn_rf_command(self, input: str) -> StatusCodes:
-        """Learn a radiofrequency command."""
-        frequency = None
-        status = "Learned"
-        count = input.count(":")
-        if count == 3:
-            _, _, device, command = input.split(":")
-        elif count == 4:
-            _, _, device, command, frequency = input.split(":")
-        else:
-            _LOG.error(
-                "[%s] Invalid input format for learning RF command: %s",
-                self.log_id,
-                input,
-            )
+        """Sweep for a carrier if needed, then learn one RF packet."""
+        parts = input.split(":")
+        if len(parts) not in (4, 5) or not all(parts):
+            return StatusCodes.BAD_REQUEST
+        _, _, device, command = parts[:4]
+        try:
+            frequency = float(parts[4]) if len(parts) == 5 else None
+            if frequency is not None and not 0 < frequency < float("inf"):
+                return StatusCodes.BAD_REQUEST
+        except ValueError:
             return StatusCodes.BAD_REQUEST
 
-        if not self._client:
-            return StatusCodes.SERVICE_UNAVAILABLE
-
-        if not frequency:
-            self.emit(device, command, "Hold the button on the remote...")
-            await asyncio.sleep(2)
-
+        async with self._operation_lock:
+            client = self._client
+            if not self.is_connected or client is None:
+                return StatusCodes.SERVICE_UNAVAILABLE
+            if not hasattr(client, "find_rf_packet"):
+                return StatusCodes.BAD_REQUEST
+            self._learning_task = asyncio.current_task()
             try:
-                self._client.sweep_frequency()  # type: ignore[attr-defined]
-
-            except (BroadlinkException, OSError) as err:
-                _LOG.debug("Failed to sweep frequency: %s", err)
-                return StatusCodes.SERVER_ERROR
-
-            try:
-                start_time = datetime.now(tz=UTC)
-                while (datetime.now(tz=UTC) - start_time) < LEARNING_TIMEOUT:
+                if frequency is None:
+                    self.emit(device, command, "Hold the button on the remote...")
+                    async with asyncio.timeout(LEARNING_TIMEOUT.total_seconds()):
+                        await asyncio.sleep(2)
+                        await client.sweep_frequency()
+                        while True:
+                            await asyncio.sleep(2)
+                            found, frequency = await client.check_frequency()
+                            if found:
+                                self.emit(device, command, f"Found frequency: {frequency} MHz")
+                                await client.cancel_sweep_frequency()
+                                break
+                            self.emit(device, command, f"Detecting frequency: {frequency} MHz")
                     await asyncio.sleep(2)
-                    is_found, frequency = self._client.check_frequency()  # type: ignore[attr-defined]
-                    if is_found:
-                        _LOG.debug("Radio frequency detected: %s MHz", frequency)
-                        self.emit(device, command, f"Found frequency: {frequency} MHz")
-                        self._client.cancel_sweep_frequency()  # type: ignore[attr-defined]
-                        break
-                    else:
-                        _LOG.debug("Detecting: %s MHz", frequency)
-                        self.emit(
-                            device, command, f"Detecting frequency: {frequency} MHz"
-                        )
-                else:
-                    self._client.cancel_sweep_frequency()  # type: ignore[attr-defined]
-                    self.emit(device, command, "Failed to find frequency")
-                    return StatusCodes.TIMEOUT
 
+                self.emit(device, command, f"Single press the button: ({frequency} MHz)")
+                async with asyncio.timeout(LEARNING_TIMEOUT.total_seconds()):
+                    await client.find_rf_packet(frequency=frequency)
+                    return await self._read_learned_code(client, device, command, 2)
+            except TimeoutError:
+                self.emit(device, command, "Timeout", include_source_list=True)
+                return StatusCodes.TIMEOUT
             except (BroadlinkException, OSError) as err:
-                _LOG.debug("Failed to check frequency: %s", err)
+                _LOG.error("[%s] RF learning failed: %s", self.log_id, err)
                 return StatusCodes.SERVER_ERROR
-
-            await asyncio.sleep(2)
-
-        self.emit(device, command, f"Single press the button: ({frequency} MHz)")
-
-        try:
-            self._client.find_rf_packet(frequency=float(frequency))  # type: ignore[attr-defined]
-
-        except (BroadlinkException, OSError) as err:
-            _LOG.debug("Failed to enter learning mode: %s", err)
-            return StatusCodes.SERVER_ERROR
-
-        try:
-            start_time = datetime.now(tz=UTC)
-            while (datetime.now(tz=UTC) - start_time) < LEARNING_TIMEOUT:
-                await asyncio.sleep(2)
+            finally:
                 try:
-                    code = self._client.check_data()  # type: ignore[attr-defined]
-                except (ReadError, StorageError) as err:
-                    _LOG.debug("No RF code received yet, retrying: %s", err)
-                    self.emit(
-                        device,
-                        command,
-                        f"Keep single pressing the button: ({frequency} MHz)",
-                    )
-                    continue
-                _LOG.debug("RF code learned: %s", code)
-                self.emit(device, command, "RF Code learned")
-                b64_code = b64encode(code).decode("utf8")
-                status = self._config_manager.append_code(
-                    self.identifier,
-                    device.lower(),
-                    command.lower(),
-                    b64_code,
-                )
-
-                self.reload_sources()
-                self.emit(device, command, status, include_source_list=True)
-                return StatusCodes.OK
-
-            self.emit(device, command, "Timeout", include_source_list=True)
-            return StatusCodes.TIMEOUT
-
-        except Exception as err:  # pylint: disable=broad-exception-caught
-            _LOG.error("[%s] Error learning command %s: %s", self.log_id, input, err)
-            return StatusCodes.SERVER_ERROR
+                    await self._cancel_learning(client)
+                finally:
+                    self._learning_task = None
 
     async def remove_command(self, input: str) -> StatusCodes:
         """Remove a command."""
@@ -452,9 +404,7 @@ class Broadlink(ExternalClientDevice):
         device = input
         if ":" in input:
             device, command = input.split(":")
-        status = self._config_manager.remove_code(
-            self.identifier, device.lower(), command.lower()
-        )
+        status = self._config_manager.remove_code(self.identifier, device.lower(), command.lower())
 
         self._state.media_title = f"{device}:{command}"
         self._state.media_artist = status
@@ -468,7 +418,7 @@ class Broadlink(ExternalClientDevice):
         _LOG.debug("[%s] Reloading sources for device", self.log_id)
         source_list = []
         for name, command in self._device_config.data.items():
-            for cmd_name, _ in command.items():
+            for cmd_name in command:
                 source_list.append(f"{name}:{cmd_name}")
         self._state.source_list = source_list
 

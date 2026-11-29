@@ -1,4 +1,4 @@
-# Yamaha Integration for Unfolded Circle Remote — Changelog
+# Broadlink Integration for Unfolded Circle Remote — Changelog
 
 All notable changes to this project will be documented in this file.
 
@@ -7,7 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
-## Unreleased
+## v1.4.0
+
+### Added
+- Support for additional Broadlink RM devices through the updated device library.
+- Temperature and humidity sensor entities for measurements detected during setup
+
+### Improved
+- Keep the integration responsive while discovering devices, connecting, learning
+  IR/RF codes, and sending commands.
+- Improve IR/RF learning reliability, with automatic cleanup when learning finishes,
+  times out, or is cancelled. Commands sent during learning wait until it finishes.
+- Continue using existing saved IR/RF codes without relearning or configuration changes.
+
+### Fixed
+- Report failed commands and learning timeouts correctly on the Remote.
+- Fix command sequences repeating more times than requested.
 
 ---
 

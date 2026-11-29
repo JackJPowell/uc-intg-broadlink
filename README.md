@@ -6,19 +6,36 @@
 
 # Broadlink integration for Remote Two/3
 
-This integration is based on the [broadlink](https://github.com/mjg59/python-broadlink) library and uses the
+This integration is based on the [broadlink-async](https://pypi.org/project/broadlink-async/) library and uses the
 [uc-integration-api](https://github.com/aitatoi/integration-python-library) to communicate with the Remote Two/3.
 
 Entities:
 - [Remote](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_remote.md)
 - [Media Player](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_media_player.md)
 - [IR Emitter](https://github.com/unfoldedcircle/core-api/blob/main/doc/entities/entity_ir_emitter.md)
+- Temperature and humidity sensors, when confirmed available on the device.
 
 Supported devices:
 - Broadlink devices such as the RM4 Pro
 
 Supported attributes:
 - State (on, off, unknown)
+
+Sensor measurements are detected during device setup and cached in the configuration. Older RM Pro
+models can provide temperature; RM4 models can provide temperature and humidity
+with a compatible sensor accessory. Only measurements returned successfully by
+the device are offered as sensor entities. Models without sensor support are not polled.
+For existing configurations or after attaching a sensor accessory, run setup again
+and select **Update information for selected device** to detect available measurements.
+Startup and wake refresh sensor readings only when supported measurements are
+cached. Devices with an empty cache skip sensor reads entirely; capability
+detection remains part of setup.
+
+After the initial read, sensors refresh every five minutes while connected,
+using a single request for all measurements and retaining only cached measurements.
+Polls are skipped while sending commands or learning IR/RF codes,
+and each read is limited to five seconds. Failed readings are marked unavailable
+until a later poll succeeds.
 
 Supported commands:
 - Send Command
@@ -148,6 +165,14 @@ For running a separate integration driver on your network for Remote Two/3, the 
 - Optionally add a `"port": 8090` field for the WebSocket server listening port.
     - Default port: `9090`
     - This is also overrideable with environment variable `UC_INTEGRATION_HTTP_PORT`
+
+### Async device communication
+
+Discovery, authentication, IR/RF learning, and sending use `broadlink-async`.
+Existing saved IR/RF codes are replayed as their original device packets; no
+configuration migration is required. Each device serializes sends and learning
+sessions, so a send waits for active learning to finish. Learning times out after
+30 seconds per phase and attempts to leave learning mode on completion or cancellation.
 
 ### Run
 
