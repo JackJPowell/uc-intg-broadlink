@@ -55,7 +55,7 @@ jobs:
           enable-cache: true
 
       - name: Build
-        run: uv run --no-dev --group build pyinstaller --clean --onedir --name "intg-${DRIVER_ID}" --collect-all zeroconf "intg-${INTG_NAME}/driver.py"
+        run: uv run --no-dev --group build pyinstaller --clean --onedir --strip --name "intg-${DRIVER_ID}" --collect-all zeroconf "intg-${INTG_NAME}/driver.py"
 
       - name: Prepare artifacts
         run: |
