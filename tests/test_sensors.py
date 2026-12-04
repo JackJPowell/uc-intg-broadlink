@@ -13,13 +13,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "intg-broadlink"))
 
 from broadlink_async.exceptions import StorageError
 from broadlink_async.remote import rm4mini, rm4pro, rm5plus, rmmini, rmminib, rmpro
+from test_broadlink_async import setup
+from ucapi import sensor
+from ucapi.media_player import States
+
 from config_manager import BroadlinkConfig, BroadlinkConfigManager
 from measurements import read_measurements
 from rm import Broadlink
 from sensor import create_sensor_entities
-from test_broadlink_async import setup
-from ucapi import sensor
-from ucapi.media_player import States
 
 
 class SensorTests(unittest.IsolatedAsyncioTestCase):
@@ -66,7 +67,11 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
             (rmminib, None, set()),
             (rm5plus, None, set()),
             (rmpro, {"temperature": 21.5}, {"temperature"}),
-            (rm4mini, {"temperature": 22.1, "humidity": 43}, {"temperature", "humidity"}),
+            (
+                rm4mini,
+                {"temperature": 22.1, "humidity": 43},
+                {"temperature", "humidity"},
+            ),
             (rm4pro, {"temperature": 22.1}, {"temperature"}),
         ):
             with self.subTest(model=model.__name__):
@@ -83,7 +88,10 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
                 entities = create_sensor_entities(self.config, self.device)
                 self.assertEqual({entity.device_class for entity in entities}, expected)
                 for entity in entities:
-                    self.assertEqual(entity.id, f"sensor.{self.config.identifier}.{entity.device_class}")
+                    self.assertEqual(
+                        entity.id,
+                        f"sensor.{self.config.identifier}.{entity.device_class}",
+                    )
                 self.assertEqual(self.device._sensor_task is not None, bool(expected))
                 await self.device.disconnect()
 
@@ -172,16 +180,24 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
         client.check_sensors.side_effect = StorageError()
         await self.device._read_sensors()
         await entity.sync_state()
-        self.assertEqual(entity.update.call_args.args[0], {sensor.Attributes.STATE: sensor.States.UNAVAILABLE})
+        self.assertEqual(
+            entity.update.call_args.args[0],
+            {sensor.Attributes.STATE: sensor.States.UNAVAILABLE},
+        )
         client.check_sensors.side_effect = None
         await self.device._read_sensors()
         await entity.sync_state()
         self.assertEqual(entity.update.call_args.args[0][sensor.Attributes.STATE], sensor.States.ON)
         await self.device.disconnect()
         await entity.sync_state()
-        self.assertEqual(entity.update.call_args.args[0], {sensor.Attributes.STATE: sensor.States.UNAVAILABLE})
+        self.assertEqual(
+            entity.update.call_args.args[0],
+            {sensor.Attributes.STATE: sensor.States.UNAVAILABLE},
+        )
 
-    async def test_polling_waits_five_minutes_and_skips_busy_or_disconnected_device(self):
+    async def test_polling_waits_five_minutes_and_skips_busy_or_disconnected_device(
+        self,
+    ):
         client = self.make_client(rmpro, {"temperature": 21})
         self.config.supported_measurements = ["temperature"]
         self.device._state.state = States.ON
@@ -191,7 +207,10 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
             if busy:
                 await self.device._operation_lock.acquire()
             client.check_sensors.reset_mock()
-            with patch("rm.asyncio.sleep", AsyncMock(side_effect=[None, asyncio.CancelledError])) as sleep:
+            with patch(
+                "rm.asyncio.sleep",
+                AsyncMock(side_effect=[None, asyncio.CancelledError]),
+            ) as sleep:
                 with self.assertRaises(asyncio.CancelledError):
                     await self.device._poll_sensors()
                 sleep.assert_awaited_with(300)
@@ -227,7 +246,9 @@ class SensorTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(refreshed.name, "Custom name")
         self.assertEqual(refreshed.supported_measurements, ["temperature"])
 
-    async def test_capabilities_survive_config_file_roundtrip_and_legacy_configs_load(self):
+    async def test_capabilities_survive_config_file_roundtrip_and_legacy_configs_load(
+        self,
+    ):
         client = self.make_client(rmpro, {"temperature": 21})
         config = await self.run_setup(client)
         with tempfile.TemporaryDirectory() as directory:

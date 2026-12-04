@@ -20,15 +20,16 @@ from broadlink_async.exceptions import (
     StorageError,
 )
 from broadlink_async.remote import rm4pro
+from ucapi import SetupError, StatusCodes, media_player
+from ucapi.media_player import States
+from ucapi.remote import Commands
+
 from config_manager import BroadlinkConfig
 from discover import BroadlinkDiscovery
 from ir_emitter import BroadlinkIREmitter
 from media_player import BroadlinkMediaPlayer
 from remote import BroadlinkRemote
 from rm import Broadlink
-from ucapi import SetupError, StatusCodes, media_player
-from ucapi.media_player import States
-from ucapi.remote import Commands
 
 # Avoid a name collision with packaging's top-level setup module.
 _spec = importlib.util.spec_from_file_location(
@@ -59,12 +60,20 @@ class AsyncBroadlinkTests(unittest.IsolatedAsyncioTestCase):
     """Exercise real wrapper lifecycle and handlers with fake UDP clients."""
 
     async def asyncSetUp(self):
-        self.network = patch.object(socket.socket, "connect", side_effect=AssertionError("Unexpected network access"))
+        self.network = patch.object(
+            socket.socket,
+            "connect",
+            side_effect=AssertionError("Unexpected network access"),
+        )
         self.network.start()
         self.addCleanup(self.network.stop)
         # Bind/sendto guards cover discovery and unconnected UDP transports too.
         for method in ("bind", "sendto", "connect_ex"):
-            guard = patch.object(socket.socket, method, side_effect=AssertionError("Unexpected network access"))
+            guard = patch.object(
+                socket.socket,
+                method,
+                side_effect=AssertionError("Unexpected network access"),
+            )
             guard.start()
             self.addCleanup(guard.stop)
         self.config = BroadlinkConfig(MAC.hex(), "Broadlink", "192.0.2.1", {})
@@ -249,7 +258,10 @@ class AsyncBroadlinkTests(unittest.IsolatedAsyncioTestCase):
     async def test_disconnected_or_invalid_send_does_not_transmit(self):
         self.assertEqual(await self.device.send_command(code="invalid"), StatusCodes.BAD_REQUEST)
         self.manager.get_code.return_value = None
-        self.assertEqual(await self.device.send_command(predefined_code="tv:missing"), StatusCodes.NOT_FOUND)
+        self.assertEqual(
+            await self.device.send_command(predefined_code="tv:missing"),
+            StatusCodes.NOT_FOUND,
+        )
         self.device._is_connected = False
         self.assertEqual(await self.device.send_command(code=PACKET), StatusCodes.SERVICE_UNAVAILABLE)
         self.client.send_data.assert_not_called()
@@ -285,7 +297,10 @@ class AsyncBroadlinkTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_learning_timeouts_cancel_device(self):
         for command in ("LEARN:IR:TV:POWER", "LEARN:RF:FAN:ON", "LEARN:RF:FAN:ON:315"):
-            with self.subTest(command=command), patch("rm.LEARNING_TIMEOUT", timedelta(seconds=0)):
+            with (
+                self.subTest(command=command),
+                patch("rm.LEARNING_TIMEOUT", timedelta(seconds=0)),
+            ):
                 method = self.device.learn_ir_command if ":IR:" in command else self.device.learn_rf_command
                 self.assertEqual(await method(command), StatusCodes.TIMEOUT)
                 self.assertFalse(self.device._operation_lock.locked())
@@ -295,7 +310,10 @@ class AsyncBroadlinkTests(unittest.IsolatedAsyncioTestCase):
     async def test_learning_failure_still_cancels_and_preserves_status(self):
         self.client.enter_learning.side_effect = AuthorizationError()
         self.client.cancel_learning.side_effect = OSError("Unreachable")
-        self.assertEqual(await self.device.learn_ir_command("LEARN:IR:TV:POWER"), StatusCodes.SERVER_ERROR)
+        self.assertEqual(
+            await self.device.learn_ir_command("LEARN:IR:TV:POWER"),
+            StatusCodes.SERVER_ERROR,
+        )
         self.client.cancel_learning.assert_awaited_once()
         self.assertFalse(self.device._operation_lock.locked())
 
@@ -381,7 +399,12 @@ class AsyncBroadlinkTests(unittest.IsolatedAsyncioTestCase):
         self.client.find_rf_packet.assert_not_called()
 
     async def test_invalid_learning_input_does_not_contact_device(self):
-        for value in ("LEARN:RF:FAN:ON:bad", "LEARN:RF:FAN:ON:nan", "LEARN:RF:FAN:ON:-1", "LEARN:RF:FAN"):
+        for value in (
+            "LEARN:RF:FAN:ON:bad",
+            "LEARN:RF:FAN:ON:nan",
+            "LEARN:RF:FAN:ON:-1",
+            "LEARN:RF:FAN",
+        ):
             self.assertEqual(await self.device.learn_rf_command(value), StatusCodes.BAD_REQUEST)
         self.assertEqual(await self.device.learn_ir_command("LEARN:IR:TV"), StatusCodes.BAD_REQUEST)
         self.client.enter_learning.assert_not_called()
@@ -399,7 +422,8 @@ class AsyncBroadlinkTests(unittest.IsolatedAsyncioTestCase):
         ):
             with self.subTest(command=command):
                 self.assertEqual(
-                    await remote.command_handler(remote, Commands.SEND_CMD, {"command": command}), expected
+                    await remote.command_handler(remote, Commands.SEND_CMD, {"command": command}),
+                    expected,
                 )
 
     async def test_remote_repeat_is_applied_once_and_sequence_stops_on_failure(self):
@@ -411,10 +435,15 @@ class AsyncBroadlinkTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(self.device.send_command.await_count, 3)
         self.device.send_command.reset_mock()
-        self.device.send_command.side_effect = [StatusCodes.OK, StatusCodes.SERVER_ERROR]
+        self.device.send_command.side_effect = [
+            StatusCodes.OK,
+            StatusCodes.SERVER_ERROR,
+        ]
         self.assertEqual(
             await remote.command_handler(
-                remote, Commands.SEND_CMD_SEQUENCE, {"sequence": ["TV:POWER", "TV:INPUT", "TV:OFF"]}
+                remote,
+                Commands.SEND_CMD_SEQUENCE,
+                {"sequence": ["TV:POWER", "TV:INPUT", "TV:OFF"]},
             ),
             StatusCodes.SERVER_ERROR,
         )

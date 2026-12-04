@@ -13,8 +13,6 @@ from typing import Any
 
 import broadlink_async as broadlink
 from broadlink_async.exceptions import NetworkTimeoutError
-from config_manager import BroadlinkConfig
-from measurements import read_measurements
 from ucapi import (
     IntegrationSetupError,
     RequestUserInput,
@@ -22,6 +20,9 @@ from ucapi import (
 )
 from ucapi_framework import BaseSetupFlow
 from unfurled import Remote, discover_remotes
+
+from config_manager import BroadlinkConfig
+from measurements import read_measurements
 
 _LOG = logging.getLogger(__name__)
 
@@ -50,9 +51,7 @@ class BroadlinkSetupFlow(BaseSetupFlow[BroadlinkConfig]):
                     "field": {
                         "label": {
                             "value": {
-                                "en": (
-                                    "Please supply the following settings for your Broadlink device."
-                                ),
+                                "en": ("Please supply the following settings for your Broadlink device."),
                             }
                         }
                     },
@@ -77,9 +76,7 @@ class BroadlinkSetupFlow(BaseSetupFlow[BroadlinkConfig]):
         try:
             remotes = await discover_remotes()
         except Exception as err:  # pylint: disable=broad-except
-            _LOG.warning(
-                "Remote discovery failed; allowing manual address entry: %s", err
-            )
+            _LOG.warning("Remote discovery failed; allowing manual address entry: %s", err)
             remotes = []
         pin_field = {
             "id": "remote_pin",
@@ -102,9 +99,7 @@ class BroadlinkSetupFlow(BaseSetupFlow[BroadlinkConfig]):
             remote_items = [
                 {
                     "id": remote.api_url,
-                    "label": {
-                        "en": f"{remote.name.split('-', maxsplit=1)[0]} ({remote.host})"
-                    },
+                    "label": {"en": f"{remote.name.split('-', maxsplit=1)[0]} ({remote.host})"},
                 }
                 for remote in remotes
             ]
@@ -144,9 +139,7 @@ class BroadlinkSetupFlow(BaseSetupFlow[BroadlinkConfig]):
             ],
         )
 
-    async def handle_additional_configuration_response(
-        self, msg: Any
-    ) -> SetupError | RequestUserInput | None:
+    async def handle_additional_configuration_response(self, msg: Any) -> SetupError | RequestUserInput | None:
         """Create and retain a Remote API key; never persist the supplied PIN."""
         if self._pending_device_config is None:
             return SetupError(error_type=IntegrationSetupError.OTHER)
@@ -155,25 +148,18 @@ class BroadlinkSetupFlow(BaseSetupFlow[BroadlinkConfig]):
         pin = str(msg.input_values.get("remote_pin", "")).strip()
         if not remote_address or not pin:
             _LOG.warning("Remote API address or PIN was not supplied")
-            return await self.get_additional_configuration_screen(
-                self._pending_device_config, msg.input_values
-            )
+            return await self.get_additional_configuration_screen(self._pending_device_config, msg.input_values)
 
         remote = Remote(remote_address, pin=pin)
         try:
-            self._pending_device_config.remote_api_key = await remote.auth.generate_key(
-                "broadlink_integration"
-            )
+            self._pending_device_config.remote_api_key = await remote.auth.generate_key("broadlink_integration")
             self._pending_device_config.remote_address = remote_address
         except Exception as err:  # pylint: disable=broad-except
             _LOG.warning("Unable to create Remote API key: %s", err)
             return await self.get_additional_configuration_screen(
                 self._pending_device_config,
                 msg.input_values,
-                (
-                    "Unable to authenticate with the Remote: "
-                    f"{err}. Check the selected Remote and PIN, then try again."
-                ),
+                (f"Unable to authenticate with the Remote: {err}. Check the selected Remote and PIN, then try again."),
             )
         finally:
             await remote.close()
@@ -253,7 +239,11 @@ class BroadlinkSetupFlow(BaseSetupFlow[BroadlinkConfig]):
             # Updating setup must retain learned codes and Remote API credentials.
             existing = self.config.get(identifier)
             if existing is not None:
-                config = replace(existing, address=address, supported_measurements=config.supported_measurements)
+                config = replace(
+                    existing,
+                    address=address,
+                    supported_measurements=config.supported_measurements,
+                )
 
             _LOG.debug("Returning config for device %s", device_name)
             return config

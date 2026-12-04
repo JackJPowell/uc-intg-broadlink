@@ -135,6 +135,22 @@ docker run -d \
     restart: unless-stopped
 ```
 
+The image installs runtime dependencies into `/opt/venv` during the build and
+starts the driver with `/opt/venv/bin/python`. Existing deployments may retain an
+older `PATH` or a custom startup command after an image upgrade. Remove persisted
+custom commands to use the image default, or set the Compose override explicitly:
+
+```yaml
+    command: ["/opt/venv/bin/python", "-u", "intg-broadlink/driver.py"]
+```
+
+Retain any application arguments after the driver path. Recreate the container
+with the same configuration volume mounted at `/config`, along with its existing
+environment, network, and port settings. Preserve the configuration directory or
+named volume; do not delete it when recreating the container. Custom development
+reload commands must also use `/opt/venv/bin/python`, for example nodemon's
+`--exec '/opt/venv/bin/python -u intg-broadlink/driver.py'`.
+
 ### Install on Remote
 
 - Download tar.gz file from Releases section of this repository
@@ -152,8 +168,11 @@ bash setup.sh
 ```
 
 Run `bash setup.sh` once per clone to enable the local version-check hook.
-Runtime dependencies live in `pyproject.toml`, development tools in the `dev` group,
-and PyInstaller in the `build` group. Commit `uv.lock` as the preferred dependency baseline.
+Runtime dependencies live in `pyproject.toml`. The `dev` group includes `test`
+(pytest and coverage), `lint` (Ruff), `typing` (mypy), and `build` (PyInstaller).
+Run `uv run pytest`, `uv run ruff check .`, and `uv run mypy` for the corresponding
+checks. Mypy defaults to checking only `intg-broadlink`.
+Commit `uv.lock` as the preferred dependency baseline.
 Use `uv add LIBRARY` or `uv add --dev TOOL` to change dependencies and commit both files.
 `uv sync` and `uv run` automatically refresh stale lock metadata; compatible pins remain
 until deliberately upgraded with `uv lock --upgrade-package PACKAGE`.
@@ -196,22 +215,26 @@ We use [SemVer](http://semver.org/) for versioning. For the versions available, 
 ### Build and release
 
 Keep `driver.json` and `pyproject.toml` versions aligned. Push a matching `vX.Y.Z`
-tag, or run **Build & Release** manually with `X.Y.Z` (without the `v` prefix).
+tag to release, or run **Broadlink build** manually for validation without publishing.
 The pre-push hook checks the files in the actual tagged commit.
 
-CI builds the ARM64 driver on `ubuntu-22.04-arm` with Python 3.14 and uv,
-using a glibc 2.35 baseline for glibc 2.38 devices. To build locally:
+Like `uc-intg-demo`, the build delegates to
+`JackJPowell/uc-intg-build/.github/workflows/build.yml@v1`. It runs pytest, Ruff
+lint and formatting checks, and mypy before packaging the ARM64 driver. Python
+comes from `.python-version`, and dependencies come from `uv.lock`. The shared
+workflow validates the archive and required GLIBC symbols against a 2.38 maximum.
+To build locally:
 
 ```shell
 uv run --no-dev --group build pyinstaller --clean --onedir --name intg-broadlink_driver --collect-all zeroconf intg-broadlink/driver.py
 ```
 
-Release archives are named `uc-intg-<driver_id>-<version>-aarch64.tar.gz` and
+Release archives are named `uc-intg-broadlink-<version>-aarch64.tar.gz` and
 extract directly to `driver.json` and `bin/driver` with `bin/_internal/` libraries.
 The installer checksum keeps its `sha256  <digest>  <filename>` format.
-The parallel Docker job publishes amd64 and arm64 images to the existing GHCR
-repository with the version tag and `latest`. The public GitHub release waits for
-both jobs and uses the matching changelog section, with a link fallback.
+On authorized tag builds, the shared workflow publishes amd64 and arm64 Docker
+images to the existing GHCR repository and creates the GitHub release after
+packaging and Docker validation.
 
 CI and Docker can refresh their lockfile copies without committing changes back.
 Keep the committed lock current to reduce resolution differences between builds.

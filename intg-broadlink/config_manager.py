@@ -49,9 +49,7 @@ class BroadlinkConfigManager(BaseConfigManager[BroadlinkConfig]):
             return device.data.get(device_name, {}).get(command)
         return None
 
-    def append_code(
-        self, device_id: str, device_name: str, command: str, code: str
-    ) -> str:
+    def append_code(self, device_id: str, device_name: str, command: str, code: str) -> str:
         """Append new codes to the device configuration."""
         device = self.get(device_id)
         status = "Learned"

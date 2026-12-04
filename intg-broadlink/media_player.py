@@ -7,13 +7,14 @@ Media-player entity functions.
 import logging
 from typing import Any
 
-import rm
 import ucapi
-from config_manager import BroadlinkConfig
 from ucapi import EntityTypes, media_player
 from ucapi.media_player import DeviceClasses, States
 from ucapi_framework import create_entity_id
 from ucapi_framework.entities import MediaPlayerEntity
+
+import rm
+from config_manager import BroadlinkConfig
 
 _LOG = logging.getLogger(__name__)
 
@@ -83,16 +84,12 @@ class BroadlinkMediaPlayer(MediaPlayerEntity):
             _LOG.warning("No Broadlink instance for entity: %s", entity.id)
             return ucapi.StatusCodes.SERVICE_UNAVAILABLE
 
-        _LOG.info(
-            "Got %s command request: %s %s", entity.id, cmd_id, params if params else ""
-        )
+        _LOG.info("Got %s command request: %s %s", entity.id, cmd_id, params if params else "")
 
         try:
             match cmd_id:
                 case media_player.Commands.SELECT_SOURCE:
-                    return await self._device.send_command(
-                        predefined_code=params.get("source") if params else None
-                    )
+                    return await self._device.send_command(predefined_code=params.get("source") if params else None)
                 case media_player.Commands.SELECT_SOUND_MODE:
                     pass
                 # --- simple commands ---

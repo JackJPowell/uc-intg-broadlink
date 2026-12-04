@@ -7,14 +7,15 @@ Remote entity functions.
 import logging
 from typing import Any
 
-from config_manager import BroadlinkConfig
-from rm import Broadlink
 from ucapi import EntityTypes, StatusCodes, remote
 from ucapi.media_player import States as MediaStates
 from ucapi.remote import Commands, Features
 from ucapi.remote import States as RemoteStates
 from ucapi_framework import create_entity_id
 from ucapi_framework.entities import RemoteEntity
+
+from config_manager import BroadlinkConfig
+from rm import Broadlink
 
 _LOG = logging.getLogger(__name__)
 
@@ -53,12 +54,10 @@ class BroadlinkRemote(RemoteEntity):
         if self._device is None:
             return
         dev_state = self._device.get_state()
-        mapped = BROADLINK_REMOTE_STATE_MAPPING.get(
-            dev_state.state, RemoteStates.UNKNOWN
-        )
+        mapped = BROADLINK_REMOTE_STATE_MAPPING.get(dev_state.state, RemoteStates.UNKNOWN)
         self.update({remote.Attributes.STATE: mapped})
 
-    def get_int_param(self, param: str, params: dict[str, Any], default: int):
+    def get_int_param(self, param: str, params: dict[str, Any], default: int) -> int:
         """Get parameter in integer format."""
         try:
             value = params.get(param, default)

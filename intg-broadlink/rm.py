@@ -11,14 +11,15 @@ from datetime import timedelta
 
 import broadlink_async as broadlink
 from broadlink_async.exceptions import BroadlinkException, ReadError, StorageError
-from config_manager import BroadlinkConfig, BroadlinkConfigManager
-from measurements import MEASUREMENT_LIMITS, read_measurements
 from ucapi import StatusCodes
 from ucapi.media_player import States as PowerState
 from ucapi_framework import (
     BaseIntegrationDriver,
 )
 from ucapi_framework.device import ExternalClientDevice
+
+from config_manager import BroadlinkConfig, BroadlinkConfigManager
+from measurements import MEASUREMENT_LIMITS, read_measurements
 
 _LOG = logging.getLogger(__name__)
 
@@ -272,7 +273,11 @@ class Broadlink(ExternalClientDevice):
                 try:
                     await self._client.send_data(code)
                     if predefined_code:
-                        self.emit(device, command, "Sent" if attempt == 0 else "Sent (after reconnect)")
+                        self.emit(
+                            device,
+                            command,
+                            "Sent" if attempt == 0 else "Sent (after reconnect)",
+                        )
                     return StatusCodes.OK
                 except (BroadlinkException, OSError) as err:
                     _LOG.warning("[%s] Send failed: %s", self.log_id, err)
@@ -422,7 +427,7 @@ class Broadlink(ExternalClientDevice):
                 source_list.append(f"{name}:{cmd_name}")
         self._state.source_list = source_list
 
-    def emit(self, device, command, message, include_source_list=False) -> None:
+    def emit(self, device: str, command: str, message: str, include_source_list: bool = False) -> None:
         """Emit an event."""
         self._state.media_title = f"{device}:{command}"
         self._state.media_artist = message

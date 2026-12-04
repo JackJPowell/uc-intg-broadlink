@@ -2,4 +2,4 @@
 set -e
 
 cd /app
-exec python -u intg-broadlink/driver.py
+exec /opt/venv/bin/python -u intg-broadlink/driver.py "$@"

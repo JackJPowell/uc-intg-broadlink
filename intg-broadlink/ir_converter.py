@@ -107,13 +107,13 @@ def nec_to_pulses(code_str: str, lsb_first: bool = False) -> list[int]:
     Example: "3;0x1FE50AF;32;2"
     """
     try:
-        proto, hex_code, nbits, repeat = code_str.split(";")
-        proto = int(proto)
+        proto_text, hex_code, nbits_text, repeat_text = code_str.split(";")
+        proto = int(proto_text)
         if proto != 3:
             raise ValueError("Only NEC (protocol=3) supported.")
         code = int(hex_code, 16)
-        nbits = int(nbits)
-        repeat = int(repeat)
+        nbits = int(nbits_text)
+        repeat = int(repeat_text)
     except Exception as e:
         raise ValueError(f"Invalid code string '{code_str}': {e}") from e
 
@@ -271,9 +271,7 @@ def _normalize_non_pronto(data: str | list[int]) -> list[int]:
             return gc_to_pulses(t)
         if t.lower().startswith("3;"):
             return nec_to_pulses(t)
-        raise ValueError(
-            "Unrecognized IR format string (expected sendir/NEC/list for non-PRONTO)"
-        )
+        raise ValueError("Unrecognized IR format string (expected sendir/NEC/list for non-PRONTO)")
     raise TypeError("Unsupported data type")
 
 

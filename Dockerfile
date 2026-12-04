@@ -8,6 +8,7 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv \
 WORKDIR /app
 COPY pyproject.toml uv.lock .python-version ./
 RUN uv sync --no-dev --no-install-project
+RUN /opt/venv/bin/python -c "import ucapi, ucapi_framework, broadlink_async, pyee, unfurled"
 RUN mkdir /config
 
 COPY . .
@@ -21,4 +22,4 @@ ENV UC_INTEGRATION_HTTP_PORT="9090"
 ENV UC_CONFIG_HOME="/config"
 LABEL org.opencontainers.image.source="https://github.com/jackjpowell/uc-intg-broadlink"
 
-CMD ["python3", "-u", "intg-broadlink/driver.py"]
+CMD ["/opt/venv/bin/python", "-u", "intg-broadlink/driver.py"]

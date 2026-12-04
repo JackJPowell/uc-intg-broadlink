@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## Unreleased
+
+### Fixed
+- Use the dependency environment's explicit Python interpreter for Docker startup
+  and check runtime imports during image builds, including with a persisted older `PATH`.
+- Correct application type annotations and replace the broken Pronto comparison
+  script with converter regression tests.
+
+### Improved
+- Align development dependency groups and Ruff, mypy, and pytest defaults with `uc-intg-demo`.
+- Use the demo's shared build workflow, including its pre-build quality checks.
+
 ## v1.4.0
 
 ### Added

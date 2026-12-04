@@ -10,6 +10,8 @@ import asyncio
 import logging
 import os
 
+from ucapi_framework import BaseIntegrationDriver, get_config_path
+
 from config_manager import BroadlinkConfig, BroadlinkConfigManager
 from discover import BroadlinkDiscovery
 from ir_emitter import BroadlinkIREmitter
@@ -18,10 +20,9 @@ from remote import BroadlinkRemote
 from rm import Broadlink
 from sensor import create_sensor_entities
 from setup import BroadlinkSetupFlow
-from ucapi_framework import BaseIntegrationDriver, get_config_path
 
 
-async def main():
+async def main() -> None:
     """Start the Remote Two integration driver."""
     logging.basicConfig()
 
@@ -32,14 +33,14 @@ async def main():
     logging.getLogger("discover").setLevel(level)
     logging.getLogger("setup").setLevel(level)
 
-    driver = BaseIntegrationDriver(
+    driver = BaseIntegrationDriver[Broadlink, BroadlinkConfig](
         device_class=Broadlink,
         entity_classes=[
             BroadlinkMediaPlayer,
             BroadlinkRemote,
             BroadlinkIREmitter,
             create_sensor_entities,
-        ],  # ty: ignore[invalid-argument-type]
+        ],
         driver_id="broadlink_driver",
         require_connection_before_registry=True,
     )

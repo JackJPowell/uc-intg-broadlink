@@ -1,10 +1,13 @@
 """Sensor entities for measurements confirmed by a Broadlink device."""
 
-from config_manager import BroadlinkConfig
-from rm import Broadlink
-from ucapi import EntityTypes, sensor
+from typing import Any
+
+from ucapi import Entity, EntityTypes, sensor
 from ucapi_framework import create_entity_id
 from ucapi_framework.entities import SensorEntity
+
+from config_manager import BroadlinkConfig
+from rm import Broadlink
 
 
 class BroadlinkSensor(SensorEntity):
@@ -32,12 +35,14 @@ class BroadlinkSensor(SensorEntity):
         """Mark failed or disconnected readings unavailable instead of showing stale data."""
         value = self._device.get_state().measurements.get(self._measurement)
         available = self._device.is_connected and value is not None
-        attributes = {sensor.Attributes.STATE: sensor.States.ON if available else sensor.States.UNAVAILABLE}
+        attributes: dict[str, Any] = {
+            sensor.Attributes.STATE: sensor.States.ON if available else sensor.States.UNAVAILABLE
+        }
         if available:
             attributes[sensor.Attributes.VALUE] = value
         self.update(attributes)
 
 
-def create_sensor_entities(config_device: BroadlinkConfig, device: Broadlink) -> list[BroadlinkSensor]:
+def create_sensor_entities(config_device: BroadlinkConfig, device: Broadlink) -> list[Entity]:
     """Use the framework factory to advertise only confirmed measurements."""
     return [BroadlinkSensor(config_device, device, name) for name in sorted(device.supported_measurements)]

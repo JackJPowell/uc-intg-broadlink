@@ -8,9 +8,6 @@ import logging
 import re
 from typing import Any
 
-from config_manager import BroadlinkConfig
-from ir_converter import convert_to_broadlink, pulses_to_broadlink_data
-from rm import Broadlink
 from ucapi import StatusCodes, ir_emitter
 from ucapi.entity import EntityTypes
 from ucapi.media_player import States as MediaStates
@@ -19,6 +16,10 @@ from ucapi.remote import States as RemoteStates
 from ucapi_framework import create_entity_id
 from ucapi_framework.entities import IREmitterEntity
 from unfurled import Remote
+
+from config_manager import BroadlinkConfig
+from ir_converter import convert_to_broadlink, pulses_to_broadlink_data
+from rm import Broadlink
 
 _LOG = logging.getLogger(__name__)
 
@@ -62,12 +63,10 @@ class BroadlinkIREmitter(IREmitterEntity):
         if self._device is None:
             return
         dev_state = self._device.get_state()
-        mapped = BROADLINK_REMOTE_STATE_MAPPING.get(
-            dev_state.state, RemoteStates.UNKNOWN
-        )
+        mapped = BROADLINK_REMOTE_STATE_MAPPING.get(dev_state.state, RemoteStates.UNKNOWN)
         self.update({ir_emitter.Attributes.STATE: mapped})
 
-    def get_int_param(self, param: str, params: dict[str, Any], default: int):
+    def get_int_param(self, param: str, params: dict[str, Any], default: int) -> int:
         """Get parameter in integer format."""
         try:
             value = params.get(param, default)
@@ -117,9 +116,7 @@ class BroadlinkIREmitter(IREmitterEntity):
             return StatusCodes.BAD_REQUEST
         return StatusCodes.OK
 
-    async def handle_command(
-        self, cmd_id: str, params: dict[str, Any] | None = None
-    ) -> StatusCodes:
+    async def handle_command(self, cmd_id: str, params: dict[str, Any] | None = None) -> StatusCodes:
         """Handle command."""
         if params is None:
             return StatusCodes.BAD_REQUEST
@@ -144,9 +141,7 @@ class BroadlinkIREmitter(IREmitterEntity):
             success = True
             for command in params.get("sequence", []):
                 for _ in range(repeat):
-                    command_or_status = self._get_command_or_status_code(
-                        cmd_id, command
-                    )
+                    command_or_status = self._get_command_or_status_code(cmd_id, command)
                     if isinstance(command_or_status, StatusCodes):
                         success = False
                     else:
@@ -169,8 +164,7 @@ class BroadlinkIREmitter(IREmitterEntity):
                 converted = await remote.ir.convert(code, format=remote_format)
                 raw = converted.get("raw")
                 if not isinstance(raw, list) or not all(
-                    isinstance(timing, int) and not isinstance(timing, bool)
-                    for timing in raw
+                    isinstance(timing, int) and not isinstance(timing, bool) for timing in raw
                 ):
                     raise ValueError("Remote returned invalid raw IR timings")
                 return pulses_to_broadlink_data(raw)
