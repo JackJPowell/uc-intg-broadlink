@@ -5,10 +5,6 @@ name: Broadlink build
   push:
     tags: ["v*"]
 
-permissions:
-  contents: read
-  actions: read
-
 jobs:
   build:
     uses: JackJPowell/uc-intg-build/.github/workflows/build.yml@v1
