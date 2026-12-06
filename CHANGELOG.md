@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## v1.4.4
+
+### Fixed
+- Automatically retry failed device connections, including after waking from standby
+
+---
+
 ## v1.4.2
 
 ### Added

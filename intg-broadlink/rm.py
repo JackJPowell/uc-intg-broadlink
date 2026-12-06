@@ -52,7 +52,8 @@ class Broadlink(ExternalClientDevice):
         super().__init__(
             device_config,
             loop,
-            enable_watchdog=False,  # Broadlink doesn't need watchdog
+            enable_watchdog=True,
+            max_reconnect_attempts=10,
             config_manager=config_manager,
             driver=driver,
         )
