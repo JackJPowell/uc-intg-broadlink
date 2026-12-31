@@ -1,6 +1,6 @@
 {
   "driver_id": "broadlink_driver",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "min_core_api": "0.20.0",
   "name": { "en": "Broadlink" },
   "icon": "uc:wave-pulse",
@@ -36,6 +36,11 @@
             }
           }
         }
+      },
+      {
+        "id": "uc.expert",
+        "label": { "en": "Advanced setup" },
+        "field": { "checkbox": { "value": false } }
       }
     ]
   },
