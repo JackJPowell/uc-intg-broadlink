@@ -8,9 +8,11 @@ from base64 import b64decode, b64encode
 from contextlib import aclosing, suppress
 from dataclasses import dataclass, field
 from datetime import timedelta
+from typing import cast
 
 import broadlink_async as broadlink
 from broadlink_async.exceptions import BroadlinkException, ReadError, StorageError
+from broadlink_async.remote import rmmini
 from ucapi import StatusCodes
 from ucapi.media_player import States as PowerState
 from ucapi_framework import (
@@ -58,11 +60,17 @@ class Broadlink(ExternalClientDevice):
             driver=driver,
         )
         self._device_config: BroadlinkConfig
-        self._config_manager: BroadlinkConfigManager  # Type narrowing from base class
         self._state = BroadlinkDeviceState()
         self._operation_lock = asyncio.Lock()
         self._learning_task: asyncio.Task | None = None
         self._sensor_task: asyncio.Task | None = None
+
+    @property
+    def _broadlink_config_manager(self) -> BroadlinkConfigManager:
+        """Return the integration manager without narrowing the writable base attribute."""
+        if self._config_manager is None:
+            raise RuntimeError("Configuration manager not initialized")
+        return cast(BroadlinkConfigManager, self._config_manager)
 
     @property
     def supported_measurements(self) -> frozenset[str]:
@@ -146,7 +154,7 @@ class Broadlink(ExternalClientDevice):
                         device,
                     )
                     # Update IP address if it changed
-                    if hasattr(device, "host") and device.host:
+                    if hasattr(device, "host"):
                         new_ip = device.host[0]
                         if new_ip != self._device_config.address:
                             _LOG.info(
@@ -259,7 +267,7 @@ class Broadlink(ExternalClientDevice):
             try:
                 if predefined_code:
                     device, command = predefined_code.split(":")
-                    stored = self._config_manager.get_code(self.identifier, device.lower(), command.lower())
+                    stored = self._broadlink_config_manager.get_code(self.identifier, device.lower(), command.lower())
                     if not stored:
                         self.emit(device, command, "Not Found")
                         return StatusCodes.NOT_FOUND
@@ -294,7 +302,7 @@ class Broadlink(ExternalClientDevice):
                 self.emit(device, command, "Error")
             return StatusCodes.SERVER_ERROR
 
-    async def _cancel_learning(self, client: broadlink.Device) -> None:
+    async def _cancel_learning(self, client: rmmini) -> None:
         """Bound best-effort cleanup without hiding a learning error or cancellation."""
         try:
             async with asyncio.timeout(2):
@@ -302,9 +310,7 @@ class Broadlink(ExternalClientDevice):
         except (BroadlinkException, OSError, TimeoutError) as err:
             _LOG.debug("[%s] Could not cancel learning: %s", self.log_id, err)
 
-    async def _read_learned_code(
-        self, client: broadlink.Device, device: str, command: str, interval: float
-    ) -> StatusCodes:
+    async def _read_learned_code(self, client: rmmini, device: str, command: str, interval: float) -> StatusCodes:
         """Poll and store the device packet unchanged for subsequent replay."""
         while True:
             await asyncio.sleep(interval)
@@ -314,7 +320,7 @@ class Broadlink(ExternalClientDevice):
                 continue
             if not code:
                 continue
-            status = self._config_manager.append_code(
+            status = self._broadlink_config_manager.append_code(
                 self.identifier,
                 device.lower(),
                 command.lower(),
@@ -410,7 +416,7 @@ class Broadlink(ExternalClientDevice):
         device = input
         if ":" in input:
             device, command = input.split(":")
-        status = self._config_manager.remove_code(self.identifier, device.lower(), command.lower())
+        status = self._broadlink_config_manager.remove_code(self.identifier, device.lower(), command.lower())
 
         self._state.media_title = f"{device}:{command}"
         self._state.media_artist = status

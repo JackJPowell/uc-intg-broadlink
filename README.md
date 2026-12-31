@@ -169,9 +169,9 @@ bash setup.sh
 
 Run `bash setup.sh` once per clone to enable the local version-check hook.
 Runtime dependencies live in `pyproject.toml`. The `dev` group includes `test`
-(pytest and coverage), `lint` (Ruff), `typing` (mypy), and `build` (PyInstaller).
-Run `uv run pytest`, `uv run ruff check .`, and `uv run mypy` for the corresponding
-checks. Mypy defaults to checking only `intg-broadlink`.
+(pytest and coverage), `lint` (Ruff), `typing` (ty), and `build` (PyInstaller).
+Run `uv run pytest`, `uv run ruff check .`, and `uv run ty check` for the corresponding
+checks. ty defaults to checking only `intg-broadlink`.
 Commit `uv.lock` as the preferred dependency baseline.
 Use `uv add LIBRARY` or `uv add --dev TOOL` to change dependencies and commit both files.
 `uv sync` and `uv run` automatically refresh stale lock metadata; compatible pins remain
@@ -219,8 +219,8 @@ tag to release, or run **Broadlink build** manually for validation without publi
 The pre-push hook checks the files in the actual tagged commit.
 
 Like `uc-intg-demo`, the build delegates to
-`JackJPowell/uc-intg-build/.github/workflows/build.yml@v1`. It runs pytest, Ruff
-lint and formatting checks, and mypy before packaging the ARM64 driver. Python
+`JackJPowell/uc-intg-build/.github/workflows/build.yml@v1.0.1`. It runs pytest, Ruff
+lint and formatting checks, and ty before packaging the ARM64 driver. Python
 comes from `.python-version`, and dependencies come from `uv.lock`. The shared
 workflow validates the archive and required GLIBC symbols against a 2.38 maximum.
 To build locally:

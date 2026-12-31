@@ -7,8 +7,6 @@ This module implements a Remote Two/3 integration driver for Broadlink devices.
 """
 
 import asyncio
-import logging
-import os
 
 from ucapi_framework import BaseIntegrationDriver, get_config_path
 
@@ -24,14 +22,7 @@ from setup import BroadlinkSetupFlow
 
 async def main() -> None:
     """Start the Remote Two integration driver."""
-    logging.basicConfig()
-
-    level = os.getenv("UC_LOG_LEVEL", "DEBUG").upper()
-    logging.getLogger("rm").setLevel(level)
-    logging.getLogger("driver").setLevel(level)
-    logging.getLogger("config").setLevel(level)
-    logging.getLogger("discover").setLevel(level)
-    logging.getLogger("setup").setLevel(level)
+    BaseIntegrationDriver.configure_logging()
 
     driver = BaseIntegrationDriver[Broadlink, BroadlinkConfig](
         device_class=Broadlink,
@@ -44,20 +35,24 @@ async def main() -> None:
         driver_id="broadlink_driver",
         require_connection_before_registry=True,
     )
-    driver.config_manager = BroadlinkConfigManager(
-        get_config_path(driver.api.config_dir_path),
-        driver.on_device_added,
-        driver.on_device_removed,
-        config_class=BroadlinkConfig,
-    )
 
-    await driver.register_all_device_instances()
+    try:
+        driver.config_manager = BroadlinkConfigManager(
+            get_config_path(driver.api.config_dir_path),
+            driver.on_device_added,
+            driver.on_device_removed,
+            config_class=BroadlinkConfig,
+        )
 
-    discovery = BroadlinkDiscovery(timeout=1)
-    setup_handler = BroadlinkSetupFlow.create_handler(driver, discovery=discovery)
-    await driver.api.init("driver.json", setup_handler)
+        await driver.register_all_device_instances()
 
-    await asyncio.Future()
+        discovery = BroadlinkDiscovery(timeout=1)
+        setup_handler = BroadlinkSetupFlow.create_handler(driver, discovery=discovery)
+        await driver.api.init("driver.json", setup_handler)
+
+        await driver.run()
+    finally:
+        await driver.shutdown()
 
 
 if __name__ == "__main__":

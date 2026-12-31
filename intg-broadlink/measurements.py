@@ -13,11 +13,12 @@ MEASUREMENT_LIMITS = {"temperature": (-100, 200), "humidity": (0, 100)}
 
 async def read_measurements(client: broadlink.Device, log_id: str) -> dict[str, float]:
     """Return valid measurements without letting missing sensors prevent IR control."""
-    if not callable(getattr(client, "check_sensors", None)):
+    check_sensors = getattr(client, "check_sensors", None)
+    if not callable(check_sensors):
         return {}
     try:
         async with asyncio.timeout(SENSOR_READ_TIMEOUT):
-            readings = await client.check_sensors()
+            readings = await check_sensors()
         if not isinstance(readings, dict):
             return {}
         return {
